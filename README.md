@@ -1,7 +1,7 @@
 # ClearPath Control Tower
 
 Frontend for **ClearPath: Real-Time Emergency Vehicle Priority & Traffic Clearance** (Configure 2026 Mobility Hackathon, Condense backbone).
-React 18 + Vite + TypeScript + Tailwind, Leaflet (CartoDB Dark Matter tiles, no API key).
+React 18 + Vite + TypeScript + Tailwind, Leaflet (OpenStreetMap tiles darkened in CSS, no API key).
 
 ## Run
 
@@ -18,6 +18,8 @@ With no `VITE_WS_URL` the app runs the in-browser **Sandbox** engine. Copy `.env
 | `VITE_WS_URL` | `wss://…` of `clearpath-ws-gateway`. Enables **Live WS** mode. |
 | `VITE_API_BASE_URL` | Base for REST actions. Defaults to the WS URL's origin over https. |
 | `VITE_TOPIC_PREFIX` | Team ACL prefix. All topic names come from `src/config/env.ts`. |
+| `VITE_MAP_TILE_URL` | Optional tile URL template. Empty = free OSM tiles with a dark CSS filter. |
+| `VITE_MAP_TILE_ATTRIBUTION` | Attribution for a custom tile URL. |
 
 ## Routes
 
