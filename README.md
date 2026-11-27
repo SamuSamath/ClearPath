@@ -18,7 +18,8 @@ With no `VITE_WS_URL` the app runs the in-browser **Sandbox** engine. Copy `.env
 | `VITE_WS_URL` | `wss://…` of `clearpath-ws-gateway`. Enables **Live WS** mode. |
 | `VITE_API_BASE_URL` | Base for REST actions. Defaults to the WS URL's origin over https. |
 | `VITE_TOPIC_PREFIX` | Team ACL prefix. All topic names come from `src/config/env.ts`. |
-| `VITE_MAP_TILE_URL` | Optional tile URL template. Empty = free OSM tiles with a dark CSS filter. |
+| `VITE_CARTO_API_KEY` | Optional. Uses CARTO Dark Matter tiles with this key; falls back to OSM if they fail. |
+| `VITE_MAP_TILE_URL` | Optional tile URL template (overrides the CARTO key). Empty = free OSM tiles with a dark CSS filter. |
 | `VITE_MAP_TILE_ATTRIBUTION` | Attribution for a custom tile URL. |
 
 ## Routes

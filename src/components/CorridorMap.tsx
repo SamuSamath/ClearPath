@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, Marker, Polyline as LPolyline, TileLayer, Tooltip, useMap } from 'react-leaflet';
 import { LocateFixed } from 'lucide-react';
 import type { LatLngBoundsLiteral } from 'leaflet';
@@ -9,12 +9,66 @@ import { SEV_COLOR, VISUAL_COLOR, cx } from '../lib/ui';
 import { useNow } from '../lib/useNow';
 import type { LatLng } from '../lib/geo';
 
-// Default: standard OpenStreetMap tiles (no API key), darkened with a CSS filter (.cp-tiles-dark).
-// Set VITE_MAP_TILE_URL to use another provider, e.g. a CARTO URL with your own key.
+// Tile source, in priority order:
+//  1. VITE_MAP_TILE_URL (any template, full control)
+//  2. VITE_CARTO_API_KEY -> CARTO Dark Matter with the key appended
+//  3. Default: OpenStreetMap tiles (no key), darkened with a CSS filter (.cp-tiles-dark)
+// If the keyed/custom source keeps failing, the map falls back to (3) on its own.
+interface TileSource { url: string; attribution: string; className: string; subdomains: string }
+const OSM_TILES: TileSource = {
+  url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  attribution: '&copy; OpenStreetMap contributors',
+  className: 'cp-tiles-dark',
+  subdomains: 'abc',
+};
 const CUSTOM_TILE_URL = (import.meta.env.VITE_MAP_TILE_URL || '').trim();
-const TILE = CUSTOM_TILE_URL
-  ? { url: CUSTOM_TILE_URL, attribution: (import.meta.env.VITE_MAP_TILE_ATTRIBUTION || '&copy; OpenStreetMap contributors').trim(), className: '' }
-  : { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '&copy; OpenStreetMap contributors', className: 'cp-tiles-dark' };
+const CARTO_KEY = (import.meta.env.VITE_CARTO_API_KEY || '').trim();
+const PRIMARY_TILES: TileSource = CUSTOM_TILE_URL
+  ? {
+      url: CUSTOM_TILE_URL,
+      attribution: (import.meta.env.VITE_MAP_TILE_ATTRIBUTION || '&copy; OpenStreetMap contributors').trim(),
+      className: '',
+      subdomains: 'abcd',
+    }
+  : CARTO_KEY
+    ? {
+        // GUESS: query parameter name for the CARTO key; use VITE_MAP_TILE_URL if CARTO documents another form.
+        url: `https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?api_key=${encodeURIComponent(CARTO_KEY)}`,
+        attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+        className: '',
+        subdomains: 'abcd',
+      }
+    : OSM_TILES;
+
+let tileFallback = false; // shared by every map on the page once the primary source has failed
+
+function BaseTiles() {
+  const [useOsm, setUseOsm] = useState(tileFallback || PRIMARY_TILES === OSM_TILES);
+  const errors = useRef(0);
+  const t = useOsm ? OSM_TILES : PRIMARY_TILES;
+  return (
+    <TileLayer
+      key={t.url}
+      url={t.url}
+      attribution={t.attribution}
+      className={t.className}
+      subdomains={t.subdomains}
+      maxZoom={19}
+      eventHandlers={
+        useOsm
+          ? undefined
+          : {
+              tileerror: () => {
+                if (++errors.current >= 4) {
+                  tileFallback = true;
+                  setUseOsm(true);
+                }
+              },
+            }
+      }
+    />
+  );
+}
 
 function junctionColor(s: AppState, id: string): string {
   if (isJunctionPassed(s, id) || policeStatus(s, id) === 'LANE_CLEARED') return SEV_COLOR.CLEARED;
@@ -166,7 +220,7 @@ export function CorridorMap({ focus, compact, className }: Props) {
         attributionControl
         preferCanvas={false}
       >
-        <TileLayer url={TILE.url} attribution={TILE.attribution} className={TILE.className} maxZoom={19} />
+        <BaseTiles />
         <FitTo bounds={bounds} />
         {JUNCTIONS.map((j) => (
           <LPolyline key={`x-${j.junction_id}`} positions={j.cross_road_coords} pathOptions={{ color: '#475569', weight: 6, opacity: 0.9 }} />
