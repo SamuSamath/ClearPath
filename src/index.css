@@ -1,0 +1,43 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body, #root { background: #020617; color: #e2e8f0; }
+body { font-family: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+
+.leaflet-container { background: #0b1120; font-family: inherit; }
+.leaflet-tooltip { background: #0f172a; color: #e2e8f0; border: 1px solid #334155; font-size: 11px; box-shadow: none; }
+.leaflet-tooltip-top:before { border-top-color: #334155; }
+.leaflet-tooltip-right:before { border-right-color: #334155; }
+.leaflet-control-attribution { background: rgba(2,6,23,0.7) !important; color: #64748b !important; font-size: 9px; }
+.leaflet-control-attribution a { color: #94a3b8 !important; }
+.leaflet-bar a { background: #0f172a; color: #cbd5e1; border-color: #334155; }
+.leaflet-bar a:hover { background: #1e293b; }
+
+.cp-icon { background: transparent; border: 0; }
+.cp-glow { filter: drop-shadow(0 0 6px #22d3ee); }
+
+.cp-amb { position: relative; width: 44px; height: 44px; display: grid; place-items: center; }
+.cp-amb svg { position: relative; z-index: 2; filter: drop-shadow(0 2px 4px rgba(0,0,0,.6)); transition: transform .4s; }
+.cp-radar { position: absolute; inset: 2px; border-radius: 9999px; border: 2px solid #ef4444; background: rgba(239,68,68,.18);
+  animation: cp-radar 1.6s ease-out infinite; }
+.cp-radar-2 { animation-delay: .8s; }
+@keyframes cp-radar { 0% { transform: scale(.5); opacity: .95; } 100% { transform: scale(2.3); opacity: 0; } }
+
+.cp-jnc { display: flex; flex-direction: column; align-items: center; cursor: pointer; }
+.cp-jnc-body { display: flex; flex-direction: column; gap: 2px; padding: 3px; background: #020617; border: 1.5px solid #475569; border-radius: 6px; }
+.cp-jnc-body span { width: 7px; height: 7px; border-radius: 9999px; display: block; }
+.cp-jnc-sel .cp-jnc-body { border-color: #22d3ee; box-shadow: 0 0 0 3px rgba(34,211,238,.25); }
+.cp-jnc-label { margin-top: 2px; white-space: nowrap; font: 600 9px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; color: #e2e8f0;
+  background: rgba(2,6,23,.85); border: 1px solid #334155; padding: 1px 4px; border-radius: 4px; }
+
+.cp-user { width: 12px; height: 12px; margin: 3px; border-radius: 9999px; background: var(--c); border: 2px solid #020617;
+  box-shadow: 0 0 0 1px var(--c); cursor: pointer; transition: background .3s; }
+.cp-user-sel { box-shadow: 0 0 0 2px #020617, 0 0 0 4px #e2e8f0; }
+.cp-user-pulse { animation: cp-pulse 0.9s ease-in-out infinite; }
+@keyframes cp-pulse { 0%,100% { box-shadow: 0 0 0 1px var(--c), 0 0 0 0 rgba(239,68,68,.7); } 50% { box-shadow: 0 0 0 1px var(--c), 0 0 0 7px rgba(239,68,68,0); } }
+
+.cp-device { width: 14px; height: 14px; margin: 1px; border-radius: 9999px; background: #38bdf8; border: 3px solid #e0f2fe;
+  box-shadow: 0 0 0 6px rgba(56,189,248,.25); }
+
+select option, select optgroup { background: #020617; }
