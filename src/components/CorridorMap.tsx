@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, Marker, Polyline as LPolyline, TileLayer, Tooltip, useMap } from 'react-leaflet';
 import { LocateFixed } from 'lucide-react';
 import type { LatLngBoundsLiteral } from 'leaflet';
-import { CORRIDOR_AHEAD_M, JUNCTIONS, ROAD_USERS, ROUTE, ROUTE_WAYPOINTS } from '../data/corridorData';
-import { isJunctionPassed, policeStatus, setState, userVisual, useStore, type AppState } from '../state/store';
-import { ambulanceIcon, deviceIcon, junctionIcon, userIcon } from './mapIcons';
-import { SEV_COLOR, VISUAL_COLOR, cx } from '../lib/ui';
-import { useNow } from '../lib/useNow';
+import { CORRIDOR_AHEAD_M, JUNCTIONS, ROUTE, ROUTE_WAYPOINTS } from '../data/corridorData';
+import { isJunctionPassed, policeStatus, setState, useStore, type AppState } from '../state/store';
+import { deviceIcon, junctionIcon } from './mapIcons';
+import { AmbulanceMarker, VehicleLayer } from './VehicleLayer';
+import { SEV_COLOR, cx } from '../lib/ui';
 import type { LatLng } from '../lib/geo';
 
 // Tile source, in priority order:
@@ -77,18 +77,6 @@ function junctionColor(s: AppState, id: string): string {
   return '#334155';
 }
 
-function AmbulanceMarker() {
-  const t = useStore((s) => s.telemetry);
-  const icon = useMemo(() => ambulanceIcon(t.heading_deg, t.emergency_active), [t.heading_deg, t.emergency_active]);
-  return (
-    <Marker position={[t.latitude, t.longitude]} icon={icon} zIndexOffset={1000}>
-      <Tooltip direction="top" offset={[0, -18]}>
-        {t.ambulance_id} • {Math.round(t.speed_kmh)} km/h • {t.current_segment_id}
-      </Tooltip>
-    </Marker>
-  );
-}
-
 function JunctionMarker({ id, compact }: { id: string; compact?: boolean }) {
   const j = JUNCTIONS.find((x) => x.junction_id === id)!;
   const color = useStore((s) => junctionColor(s, id));
@@ -109,25 +97,6 @@ function JunctionMarker({ id, compact }: { id: string; compact?: boolean }) {
     >
       <Tooltip direction="right" offset={[14, 0]}>
         {j.junction_name} × {j.cross_street}
-      </Tooltip>
-    </Marker>
-  );
-}
-
-function UserMarker({ id, now, compact }: { id: string; now: number; compact?: boolean }) {
-  const u = useStore((s) => s.roadUsers[id]);
-  const vis = useStore((s) => userVisual(s, id, now));
-  const selected = useStore((s) => s.selectedUserId === id);
-  const icon = useMemo(() => userIcon(VISUAL_COLOR[vis], vis === 'IMMEDIATE', selected && !compact), [vis, selected, compact]);
-  if (!u) return null;
-  return (
-    <Marker
-      position={[u.latitude, u.longitude]}
-      icon={icon}
-      eventHandlers={compact ? undefined : { click: () => setState({ selectedUserId: id }) }}
-    >
-      <Tooltip direction="top" offset={[0, -8]}>
-        {id} • {u.segment_id} • {Math.round(u.speed_kmh)} km/h
       </Tooltip>
     </Marker>
   );
@@ -184,6 +153,7 @@ export function Legend() {
     ['Immediate clearance', SEV_COLOR.IMMEDIATE_CLEARANCE],
     ['Directional / early', SEV_COLOR.DIRECTIONAL_APPROACH],
     ['Cleared (4s)', SEV_COLOR.CLEARED],
+    ['Pulled aside (ring)', '#22d3ee'],
     ['Filtered out / idle', SEV_COLOR.FILTERED_OUT],
     ['Active corridor', '#06B6D4'],
   ];
@@ -207,7 +177,6 @@ interface Props {
 }
 
 export function CorridorMap({ focus, compact, className }: Props) {
-  const now = useNow(500);
   const follow = useStore((s) => s.followAmbulance);
   const bounds = focus ?? ROUTE_WAYPOINTS;
 
@@ -227,9 +196,7 @@ export function CorridorMap({ focus, compact, className }: Props) {
         ))}
         <LPolyline positions={ROUTE_WAYPOINTS} pathOptions={{ color: '#64748b', weight: 3, dashArray: '6 8', opacity: 0.9 }} />
         <CorridorRibbon />
-        {ROAD_USERS.map((u) => (
-          <UserMarker key={u.user_id} id={u.user_id} now={now} compact={compact} />
-        ))}
+        <VehicleLayer compact={compact} />
         {JUNCTIONS.map((j) => (
           <JunctionMarker key={j.junction_id} id={j.junction_id} compact={compact} />
         ))}

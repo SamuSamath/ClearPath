@@ -143,9 +143,30 @@ export const ROAD_USER_BY_ID: Record<string, RoadUserDef> = Object.fromEntries(R
 
 export function roadUserLabel(id: string): string {
   const u = ROAD_USER_BY_ID[id];
-  if (!u) return id;
+  if (!u) return id.startsWith('SYN-') ? `${id} — Synthetic traffic` : id;
   if (u.kind === 'CROSS') return `${id} — ${u.label} (Off-Route)`;
   return `${id} — ${u.label}${u.speed_kmh === 0 ? ' (Stopped 0 km/h)' : ''}`;
 }
 
 export const CORRIDOR_AHEAD_M = 650;
+
+/** Cross-street polylines keyed by their segment id (CROSS-01..CROSS-04). */
+export const CROSS_ROADS: Record<string, Polyline> = Object.fromEntries(
+  JUNCTIONS.map((j) => [j.cross_segment_id, new Polyline(j.cross_road_coords)]),
+);
+
+/** Corridor segment id -> the junction it ends at; cross segment id -> the junction it crosses. */
+export const JUNCTION_FOR_SEGMENT: Record<string, string> = Object.fromEntries([
+  ...SEGMENTS.map((s) => [s.segment_id, s.junction_id]),
+  ...JUNCTIONS.map((j) => [j.cross_segment_id, j.junction_id]),
+]);
+
+/** Anything not on SEG-xx is off-route (cross-street) traffic. Works for streamed ids we have no def for. */
+export function isOffRouteSegment(segmentId: string | undefined): boolean {
+  return !segmentId || !(segmentId in SEGMENT_BY_ID);
+}
+
+/** Along-route start and end (metres) of each corridor segment. */
+export const SEGMENT_RANGE: Record<string, [number, number]> = Object.fromEntries(
+  SEGMENTS.map((s, i) => [s.segment_id, [ROUTE.cum[i * 3], ROUTE.cum[i * 3 + 2]]]),
+);

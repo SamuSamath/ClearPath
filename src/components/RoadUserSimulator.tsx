@@ -1,7 +1,7 @@
 import { ArrowUp, BellRing, CheckCircle2, ExternalLink, Signal, Smartphone, Wifi } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { ROAD_USERS, ROAD_USER_BY_ID, roadUserLabel } from '../data/corridorData';
-import { CLEARED_HOLD_MS, setState, useStore } from '../state/store';
+import { isOffRouteSegment, roadUserLabel } from '../data/corridorData';
+import { CLEARED_HOLD_MS, getState, isOffRouteUser, setState, useStore } from '../state/store';
 import { useNow } from '../lib/useNow';
 import { useAlertVoice } from '../lib/useAlertVoice';
 import { SEV_COLOR, SEV_LABEL, cx } from '../lib/ui';
@@ -57,18 +57,39 @@ export function LiveBanner({ alert, now, offRoute, big }: { alert?: StoredAlert;
   );
 }
 
+const SYNTHETIC_IN_PICKER = 150;
+
+let groupCache: { ids: string[]; out: ReturnType<typeof buildGroups> } | null = null;
+function buildGroups(ids: string[]) {
+  const users = getState().roadUsers;
+  const corridor: string[] = [];
+  const cross: string[] = [];
+  const synthetic: string[] = [];
+  for (const id of ids) {
+    if (id.startsWith('SYN-')) {
+      if (synthetic.length < SYNTHETIC_IN_PICKER) synthetic.push(id);
+    } else if (isOffRouteSegment(users[id]?.segment_id)) cross.push(id);
+    else corridor.push(id);
+  }
+  const all = new Set([...corridor, ...cross, ...synthetic]);
+  return { corridor, cross, synthetic, has: (id: string) => all.has(id) };
+}
+/** Picker groups, rebuilt only when the set of users changes. */
+function userGroups(ids: string[]) {
+  if (groupCache?.ids !== ids) groupCache = { ids, out: buildGroups(ids) };
+  return groupCache.out;
+}
+
 export function RoadUserSimulator() {
   const userId = useStore((s) => s.selectedUserId);
   const alert = useStore((s) => s.alerts[userId]);
   const sms = useStore((s) => s.sms[userId]);
   const voiceOn = useStore((s) => s.voiceOn);
   const now = useNow(500);
-  const def = ROAD_USER_BY_ID[userId];
-  const offRoute = def?.kind === 'CROSS';
+  const offRoute = useStore((s) => isOffRouteUser(s, userId));
+  const groups = useStore((s) => userGroups(s.userIds));
   useAlertVoice(offRoute ? undefined : alert, voiceOn);
-
-  const corridor = ROAD_USERS.filter((u) => u.kind === 'CORRIDOR');
-  const cross = ROAD_USERS.filter((u) => u.kind === 'CROSS');
+  const { corridor, cross, synthetic } = groups;
   const clock = new Date(sms?.received_at ?? now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
   return (
@@ -81,20 +102,30 @@ export function RoadUserSimulator() {
         onChange={(e) => setState({ selectedUserId: e.target.value })}
         className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-xs text-slate-100 focus:border-cyan-500 focus:outline-none"
       >
+        {!groups.has(userId) && <option value={userId}>{roadUserLabel(userId)}</option>}
         <optgroup label="In-Corridor Users">
-          {corridor.map((u) => (
-            <option key={u.user_id} value={u.user_id}>
-              {roadUserLabel(u.user_id)}
+          {corridor.map((id) => (
+            <option key={id} value={id}>
+              {roadUserLabel(id)}
             </option>
           ))}
         </optgroup>
         <optgroup label="Cross-Street / Off-Route Users">
-          {cross.map((u) => (
-            <option key={u.user_id} value={u.user_id}>
-              {roadUserLabel(u.user_id)}
+          {cross.map((id) => (
+            <option key={id} value={id}>
+              {roadUserLabel(id)}
             </option>
           ))}
         </optgroup>
+        {synthetic.length > 0 && (
+          <optgroup label={`Synthetic traffic (first ${synthetic.length})`}>
+            {synthetic.map((id) => (
+              <option key={id} value={id}>
+                {roadUserLabel(id)}
+              </option>
+            ))}
+          </optgroup>
+        )}
       </select>
 
       {/* Phone frame */}

@@ -14,28 +14,64 @@ import type {
 } from '../types/clearpath';
 import { AMBULANCE_ID, ROUTE_ID } from '../config/env';
 import {
+  CROSS_ROADS,
   JUNCTIONS,
+  JUNCTION_BY_ID,
+  JUNCTION_FOR_SEGMENT,
   JUNCTION_S,
   ROAD_USERS,
   ROUTE,
   SEGMENTS,
+  SEGMENT_RANGE,
   segmentAt,
   type RoadUserDef,
 } from '../data/corridorData';
-import { Polyline, headingDot, haversine, bearing, type LatLng } from '../lib/geo';
+import { makeCrowd } from '../data/crowd';
+import { Polyline, headingDot, haversine, bearing, offsetPoint, type LatLng } from '../lib/geo';
 
 export const ALERT_HORIZON_S = 120;
 export const DEFAULT_SPEED_KMH = 42;
 
+// ---- road-user behaviour (sandbox only; the real simulator app owns this in live mode) ----
+/** Corridor users start easing off when the ambulance is this close behind them. */
+export const SLOW_RADIUS_M = 350;
+/** In congestion, yielding users start pulling aside when the ambulance is this close. */
+export const YIELD_RADIUS_M = 220;
+/** How far a yielding vehicle moves towards the kerb (metres, to the left: India drives on the left). */
+export const PULL_ASIDE_M = 5;
+/** Upstream distance from a junction over which its congestion level slows traffic. */
+const CONGESTION_ZONE_M = 220;
+/** Vehicles wait this far before the junction while an emergency is approaching it. */
+const STOP_LINE_M = 8;
+const CONGESTION_FACTOR = { HIGH: 0.3, MODERATE: 0.65, CLEAR: 1 } as const;
+
 type Emit = (env: WsEnvelope) => void;
 
 interface UserSim {
-  def: RoadUserDef;
+  id: string;
+  kind: 'CORRIDOR' | 'CROSS';
+  segment_id: string;
+  /** Free-flow speed from the def (km/h). 0 = gridlocked. */
+  cruise: number;
+  /** Current speed (km/h) after congestion and ambulance-proximity slowdown. */
+  speed: number;
   /** Corridor: along-route metres. Cross: metres along the cross road. */
   pos: number;
   dir: 1 | -1;
+  /** Corridor users loop over their own segment: [start, end) along the route. */
+  segStart: number;
   segEnd: number;
+  /** Metres moved aside towards the kerb (0 = in lane). */
+  lateral: number;
+  /** Whether this vehicle pulls aside in congestion (deterministic, roughly two in three do). */
+  yields: boolean;
   cross?: Polyline;
+}
+
+function idHash(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return h;
 }
 
 const iso = () => new Date().toISOString();
@@ -67,6 +103,7 @@ export class SandboxEngine {
 
   // world
   private users: UserSim[] = [];
+  private crowd = 0;
   private officer: Record<string, JunctionState['officer_status']> = {};
 
   // router state
@@ -74,6 +111,7 @@ export class SandboxEngine {
   private active = new Map<string, RoutedAlert>(); // recipient -> latest live alert
   private lastTelemetry: AmbulanceTelemetry | null = null;
   private lastUsers = new Map<string, RoadUserState>();
+  private pendingAlerts: RoutedAlert[] = [];
 
   // stats
   private ingestTimes: number[] = [];
@@ -87,18 +125,43 @@ export class SandboxEngine {
   }
 
   private initWorld() {
-    this.users = ROAD_USERS.map((def) => {
-      if (def.kind === 'CORRIDOR') {
-        const segIdx = SEGMENTS.findIndex((s) => s.segment_id === def.segment_id);
-        const start = ROUTE.cum[segIdx * 3];
-        const end = ROUTE.cum[segIdx * 3 + 2];
-        return { def, pos: start + (end - start) * def.t, dir: 1 as const, segEnd: end - 15 };
-      }
-      const j = JUNCTIONS.find((x) => x.cross_segment_id === def.segment_id)!;
-      const cross = new Polyline(j.cross_road_coords);
-      return { def, pos: cross.length * def.t, dir: 1 as const, segEnd: cross.length, cross };
-    });
+    this.users = [...ROAD_USERS, ...makeCrowd(this.crowd)].map((def) => this.makeUser(def));
+    this.lastUsers.clear();
     for (const j of JUNCTIONS) this.officer[j.junction_id] = 'PENDING';
+  }
+
+  private makeUser(def: RoadUserDef): UserSim {
+    const base = {
+      id: def.user_id,
+      kind: def.kind,
+      segment_id: def.segment_id,
+      cruise: def.speed_kmh,
+      speed: def.speed_kmh,
+      dir: 1 as const,
+      lateral: 0,
+      yields: idHash(def.user_id) % 3 !== 0,
+    };
+    if (def.kind === 'CORRIDOR') {
+      const [start, end] = SEGMENT_RANGE[def.segment_id];
+      return { ...base, pos: start + (end - start) * def.t, segStart: start, segEnd: end };
+    }
+    const cross = CROSS_ROADS[def.segment_id];
+    return { ...base, pos: cross.length * def.t, segStart: 0, segEnd: cross.length, cross };
+  }
+
+  /** Sandbox load test: add `n` synthetic vehicles (0 removes them). Keeps the ambulance where it is. */
+  setCrowd(n: number) {
+    this.crowd = Math.max(0, Math.min(5000, Math.round(n)));
+    const keep = new Map(this.users.filter((u) => !u.id.startsWith('SYN-')).map((u) => [u.id, u]));
+    const removed = this.users.filter((u) => u.id.startsWith('SYN-')).map((u) => u.id);
+    this.users = [...keep.values(), ...makeCrowd(this.crowd).map((d) => this.makeUser(d))];
+    for (const id of removed) {
+      this.lastUsers.delete(id);
+      const a = this.active.get(id);
+      if (a) this.emitCleared(a, 0);
+    }
+    this.flushAlerts();
+    this.tick(true, false);
   }
 
   start() {
@@ -161,17 +224,17 @@ export class SandboxEngine {
   }
 
   getControls() {
-    return { speedKmh: this.speedKmh, paused: this.paused, emergency: this.emergency, timeScale: this.timeScale };
+    return { speedKmh: this.speedKmh, paused: this.paused, emergency: this.emergency, timeScale: this.timeScale, crowd: this.crowd };
   }
 
   /** Full state as envelopes, for a tab that joins late. */
   snapshot(): WsEnvelope[] {
     const out: WsEnvelope[] = [];
     if (this.lastTelemetry) out.push({ type: 'TELEMETRY_TICK', data: this.lastTelemetry });
-    for (const u of this.lastUsers.values()) out.push({ type: 'ROAD_USERS_TICK', data: u });
+    if (this.lastUsers.size) out.push({ type: 'ROAD_USERS_TICK', data: [...this.lastUsers.values()] });
     for (const j of JUNCTIONS) out.push({ type: 'JUNCTION_UPDATE', data: this.junctionState(j.junction_id) });
-    for (const a of this.smsSent.values()) out.push({ type: 'ROUTED_ALERT', data: a });
-    for (const a of this.active.values()) out.push({ type: 'ROUTED_ALERT', data: a });
+    if (this.smsSent.size) out.push({ type: 'ROUTED_ALERT', data: [...this.smsSent.values()] });
+    if (this.active.size) out.push({ type: 'ROUTED_ALERT', data: [...this.active.values()] });
     return out;
   }
 
@@ -234,19 +297,23 @@ export class SandboxEngine {
     this.emit({ type: 'TELEMETRY_TICK', data: telemetry });
     this.ingest();
 
-    // 2. road users (every 2 s, or forced)
+    // 2. road users move every simulated second; their state is published every 2 s (or when forced),
+    //    as one batched frame instead of one frame per user.
+    if (advance && !this.paused) this.advanceUsers(1);
     if (force || (advance && this.tickCount % 2 === 0)) {
-      for (const u of this.users) {
-        if (advance) this.advanceUser(u, 2);
-        const st = this.userState(u);
+      const batch: RoadUserState[] = new Array(this.users.length);
+      for (let i = 0; i < this.users.length; i++) {
+        const st = this.userState(this.users[i]);
         this.lastUsers.set(st.user_id, st);
-        this.emit({ type: 'ROAD_USERS_TICK', data: st });
+        batch[i] = st;
       }
+      if (batch.length) this.emit({ type: 'ROAD_USERS_TICK', data: batch });
       this.ingest(this.users.length);
     }
 
     // 3. route alerts
     this.route(telemetry, pos);
+    this.flushAlerts();
 
     const latency = Math.round(performance.now() - t0 + 11 + ((this.tickCount * 7) % 13));
     const stats: PipelineStats = {
@@ -260,15 +327,57 @@ export class SandboxEngine {
     this.emit({ type: 'PIPELINE_STATS', data: stats });
   }
 
-  private advanceUser(u: UserSim, dt: number) {
-    const v = u.def.speed_kmh / 3.6;
-    if (v === 0) return;
-    if (u.def.kind === 'CORRIDOR') {
-      u.pos = Math.min(u.segEnd, u.pos + v * dt); // creeps forward, queues at the signal
-    } else {
-      u.pos += u.dir * v * dt;
-      if (u.pos >= u.segEnd) { u.pos = u.segEnd; u.dir = -1; }
-      if (u.pos <= 0) { u.pos = 0; u.dir = 1; }
+  /**
+   * Corridor users drive along the route at their own speed, slowed by junction congestion and by an
+   * ambulance closing in behind them. In congestion, yielding users also pull aside towards the kerb
+   * until the ambulance has gone past. Each corridor user loops over its own segment (it re-enters at
+   * the segment start after crossing the junction), so it always stays on its brief-assigned segment.
+   * During an emergency it waits at the stop line until the ambulance has passed that junction.
+   */
+  private advanceUsers(dt: number) {
+    const amb = this.s;
+    const em = this.emergency;
+    for (const u of this.users) {
+      if (u.kind === 'CROSS') {
+        u.speed = u.cruise;
+        u.pos += (u.dir * u.cruise * dt) / 3.6;
+        if (u.pos >= u.segEnd) { u.pos = u.segEnd; u.dir = -1; }
+        if (u.pos <= 0) { u.pos = 0; u.dir = 1; }
+        continue;
+      }
+
+      const jid = JUNCTION_FOR_SEGMENT[u.segment_id];
+      const toJunction = JUNCTION_S[jid] - u.pos;
+      const inQueue = toJunction > 0 && toJunction < CONGESTION_ZONE_M && this.officer[jid] !== 'LANE_CLEARED';
+      const cong = inQueue ? CONGESTION_FACTOR[JUNCTION_BY_ID[jid].congestion_level] : 1;
+
+      // gap > 0: the ambulance is behind this user.
+      const gap = u.pos - amb;
+      let prox = 1;
+      if (em && gap > -25 && gap < SLOW_RADIUS_M) prox = gap <= 60 ? 0.2 : 0.2 + (0.8 * (gap - 60)) / (SLOW_RADIUS_M - 60);
+
+      const target = u.cruise * cong * prox;
+      u.speed += (target - u.speed) * Math.min(1, dt * 0.7);
+      if (u.speed < 0.1) u.speed = 0;
+
+      const congested = cong < 1 || u.cruise === 0;
+      const asideTarget = em && u.yields && congested && gap > -30 && gap < YIELD_RADIUS_M ? PULL_ASIDE_M : 0;
+      const step = 1.5 * dt;
+      u.lateral += Math.max(-step, Math.min(step, asideTarget - u.lateral));
+
+      u.pos += (u.speed / 3.6) * dt;
+      const stopLine = u.segEnd - STOP_LINE_M;
+      if (u.pos >= stopLine) {
+        if (em && JUNCTION_S[jid] > amb) {
+          // Emergency on and the ambulance has not reached this signal yet: wait at the stop line, so
+          // the vehicle stays in the corridor and is reached by the alert instead of leaving ahead of it.
+          u.pos = stopLine;
+          u.speed = 0;
+        } else {
+          u.pos = u.segStart; // crossed the junction: the next vehicle enters at the segment start
+          u.lateral = 0;
+        }
+      }
     }
   }
 
@@ -282,14 +391,15 @@ export class SandboxEngine {
     } else {
       p = ROUTE.pointAt(u.pos);
       h = ROUTE.headingAt(u.pos);
+      if (u.lateral > 0.05) p = offsetPoint(p, h - 90, u.lateral);
     }
     return {
-      user_id: u.def.user_id,
+      user_id: u.id,
       latitude: +p[0].toFixed(6),
       longitude: +p[1].toFixed(6),
-      speed_kmh: u.def.speed_kmh,
+      speed_kmh: +u.speed.toFixed(1),
       heading_deg: Math.round(h),
-      segment_id: u.def.segment_id,
+      segment_id: u.segment_id,
       timestamp: iso(),
     };
   }
@@ -301,12 +411,13 @@ export class SandboxEngine {
 
     // Road users
     for (const u of this.users) {
-      const id = u.def.user_id;
-      if (u.def.kind === 'CROSS') {
+      const id = u.id;
+      if (u.kind === 'CROSS') {
         this.dropped++; // spatial corridor filter: cross-street traffic is never routed
         continue;
       }
-      const st = this.lastUsers.get(id)!;
+      const st = this.lastUsers.get(id);
+      if (!st) continue;
       const up: LatLng = [st.latitude, st.longitude];
       const dot = headingDot(ambPos, t.heading_deg, up);
       const along = u.pos - this.s;
@@ -317,7 +428,7 @@ export class SandboxEngine {
         this.emitCleared(prev, haversine(ambPos, up));
         continue;
       }
-      if (!t.emergency_active || !ahead || !eligibleSegs.has(u.def.segment_id)) continue;
+      if (!t.emergency_active || !ahead || !eligibleSegs.has(u.segment_id)) continue;
 
       const eta = Math.round(along / v);
       if (!prev && eta > ALERT_HORIZON_S) continue;
@@ -326,13 +437,13 @@ export class SandboxEngine {
       const sev = severityFor(eta, distance);
       const first = !this.smsSent.has(id);
       if (!first) this.deduped++;
-      const link = `/live/${u.def.segment_id}?amb=${AMBULANCE_ID}`;
+      const link = `/live/${u.segment_id}?amb=${AMBULANCE_ID}`;
       const alert: RoutedAlert = {
         alert_id: `ALT-${AMBULANCE_ID}-${id}`,
         ambulance_id: AMBULANCE_ID,
         recipient_type: 'ROAD_USER',
         recipient_id: id,
-        segment_id: u.def.segment_id,
+        segment_id: u.segment_id,
         channels: first ? ['SMS_BROADCAST_LINK', 'LIVE_AUDIO_AND_BANNER'] : ['LIVE_AUDIO_AND_BANNER'],
         send_sms_now: first,
         severity: sev,
@@ -348,7 +459,7 @@ export class SandboxEngine {
       if (first) this.smsSent.set(id, alert);
       this.active.set(id, alert);
       this.matched++;
-      this.emit({ type: 'ROUTED_ALERT', data: alert });
+      this.pendingAlerts.push(alert);
     }
 
     // Traffic police at junctions
@@ -386,7 +497,7 @@ export class SandboxEngine {
       if (first) this.smsSent.set(id, alert);
       this.active.set(id, alert);
       this.matched++;
-      this.emit({ type: 'ROUTED_ALERT', data: alert });
+      this.pendingAlerts.push(alert);
     }
   }
 
@@ -404,7 +515,15 @@ export class SandboxEngine {
       deep_link_url: null,
       timestamp: iso(),
     };
-    this.emit({ type: 'ROUTED_ALERT', data: cleared });
+    this.pendingAlerts.push(cleared);
+  }
+
+  /** One ROUTED_ALERT frame per tick carrying every alert routed in it. */
+  private flushAlerts() {
+    if (!this.pendingAlerts.length) return;
+    const batch = this.pendingAlerts;
+    this.pendingAlerts = [];
+    this.emit({ type: 'ROUTED_ALERT', data: batch });
   }
 
   private clearAllActive() {
@@ -414,5 +533,6 @@ export class SandboxEngine {
       const d = st ? haversine(pos, [st.latitude, st.longitude]) : Math.abs(JUNCTION_S[a.recipient_id] - this.s);
       this.emitCleared(a, d);
     }
+    this.flushAlerts();
   }
 }

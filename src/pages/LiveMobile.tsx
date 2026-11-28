@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Volume2 } from 'lucide-react';
 import { CorridorMap } from '../components/CorridorMap';
 import { LiveBanner } from '../components/RoadUserSimulator';
-import { ROAD_USERS, ROUTE, SEGMENT_BY_ID, SEGMENT_START } from '../data/corridorData';
+import { ROUTE, SEGMENT_BY_ID, SEGMENT_START } from '../data/corridorData';
 import { CLEARED_HOLD_MS, setState, useStore, type AppState, type StoredAlert } from '../state/store';
 import { useNow } from '../lib/useNow';
 import { useAlertVoice } from '../lib/useAlertVoice';
@@ -17,7 +17,11 @@ import { MobileShell } from './MobileShell';
  */
 function pickAlert(s: AppState, segmentId: string, userParam: string | null, now: number): StoredAlert | undefined {
   if (userParam) return s.alerts[userParam];
-  const onSeg = ROAD_USERS.filter((u) => u.segment_id === segmentId).map((u) => s.alerts[u.user_id]).filter(Boolean);
+  const onSeg: StoredAlert[] = [];
+  for (const id in s.alerts) {
+    const a = s.alerts[id];
+    if (a.recipient_type === 'ROAD_USER' && a.segment_id === segmentId) onSeg.push(a);
+  }
   const live = onSeg.filter((a) => a.severity !== 'CLEARED').sort((a, b) => a.eta_seconds - b.eta_seconds);
   if (live.length) return live[0];
   return onSeg.filter((a) => now - a.received_at < CLEARED_HOLD_MS).sort((a, b) => b.received_at - a.received_at)[0];

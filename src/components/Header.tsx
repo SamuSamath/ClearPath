@@ -1,7 +1,7 @@
 import { Activity, Ambulance, Gauge, ScanSearch, TrafficCone, Users, Volume2, VolumeX, Wifi, FlaskConical } from 'lucide-react';
-import { activeUserAlerts, junctionsPreAlerted, setState, useStore } from '../state/store';
+import { activeUserAlerts, junctionsPreAlerted, setState, userCounts, useStore } from '../state/store';
 import { liveAvailable, startMode } from '../engine/transport';
-import { ROAD_USERS, JUNCTIONS } from '../data/corridorData';
+import { JUNCTIONS } from '../data/corridorData';
 import { speechSupported, stopSpeech, unlockSpeech } from '../lib/speech';
 import { cx } from '../lib/ui';
 import { WS_URL } from '../config/env';
@@ -24,6 +24,7 @@ export function Header() {
   const t = useStore((s) => s.telemetry);
   const alerted = useStore(activeUserAlerts);
   const preAlerted = useStore(junctionsPreAlerted);
+  const totalUsers = useStore((s) => userCounts(s).total);
   const latency = useStore((s) => s.stats?.latency_ms ?? null);
   const voiceOn = useStore((s) => s.voiceOn);
   const inspectorOpen = useStore((s) => s.inspectorOpen);
@@ -73,7 +74,7 @@ export function Header() {
           label="Ambulance"
           value={`${t.ambulance_id} • ${Math.round(t.speed_kmh)} km/h • ${t.current_segment_id}`}
         />
-        <Kpi icon={<Users className="h-4 w-4" />} accent="text-cyan-400" label="Corridor targets" value={`${alerted} / ${ROAD_USERS.length} Alerted`} />
+        <Kpi icon={<Users className="h-4 w-4" />} accent="text-cyan-400" label="Corridor targets" value={`${alerted} / ${totalUsers} Alerted`} />
         <Kpi icon={<TrafficCone className="h-4 w-4" />} accent="text-amber-400" label="Junctions pre-alerted" value={`${preAlerted} / ${JUNCTIONS.length} Signals`} />
         <Kpi
           icon={<Gauge className="h-4 w-4" />}

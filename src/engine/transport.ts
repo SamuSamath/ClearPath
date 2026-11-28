@@ -6,7 +6,7 @@
 import type { WsEnvelope } from '../types/clearpath';
 import { API_BASE_URL, WS_URL } from '../config/env';
 import { SandboxEngine } from './sandboxEngine';
-import { clearStreamState, getState, ingest, setState, type DeviceGps, type Mode } from '../state/store';
+import { applyCrowdSize, clearRoadUsers, clearStreamState, getState, ingest, setState, type DeviceGps, type Mode } from '../state/store';
 
 export interface Controls {
   setEmergency(active: boolean): void;
@@ -16,6 +16,8 @@ export interface Controls {
   reset(): void;
   pushGps(g: DeviceGps): void;
   setTimeScale(x: number): void;
+  /** Sandbox load test: number of extra synthetic vehicles. */
+  setCrowd(n: number): void;
 }
 
 interface Source extends Controls {
@@ -73,6 +75,7 @@ class SandboxSource implements Source {
     });
     this.engine.setSpeed(s.speedKmh);
     this.engine.setTimeScale(s.timeScale);
+    if (s.crowd) this.engine.setCrowd(s.crowd);
     this.engine.start();
     setState({ conn: 'OPEN', paused: false });
   }
@@ -105,6 +108,7 @@ class SandboxSource implements Source {
       if (s.speedKmh !== m.controls.speedKmh || s.paused !== m.controls.paused || s.timeScale !== m.controls.timeScale) {
         setState({ speedKmh: m.controls.speedKmh, paused: m.controls.paused, timeScale: m.controls.timeScale });
       }
+      if (s.crowd !== m.controls.crowd) applyCrowdSize(m.controls.crowd);
       return;
     }
     if (m.kind === 'reset') {
@@ -132,6 +136,10 @@ class SandboxSource implements Source {
       case 'setSpeed': e.setSpeed(args[0] as number); break;
       case 'setPaused': e.setPaused(args[0] as boolean); break;
       case 'setTimeScale': e.setTimeScale(args[0] as number); break;
+      case 'setCrowd':
+        applyCrowdSize(args[0] as number);
+        e.setCrowd(args[0] as number);
+        break;
       case 'reset':
         e.reset();
         clearStreamState();
@@ -151,6 +159,7 @@ class SandboxSource implements Source {
   setSpeed(k: number) { setState({ speedKmh: k }); this.send('setSpeed', k); }
   setPaused(p: boolean) { setState({ paused: p }); this.send('setPaused', p); }
   setTimeScale(x: number) { setState({ timeScale: x }); this.send('setTimeScale', x); }
+  setCrowd(n: number) { this.send('setCrowd', n); }
   reset() { this.send('reset'); }
   pushGps() { /* sandbox: device GPS is shown on the map only */ }
 
@@ -280,6 +289,7 @@ class LiveSource implements Source {
     });
   }
   setTimeScale() { /* sandbox only */ }
+  setCrowd() { setState({ notice: 'Synthetic crowd is a Sandbox feature; live mode shows whatever the gateway streams.' }); }
 
   stop() {
     this.stopped = true;
@@ -300,7 +310,8 @@ export const liveAvailable = Boolean(WS_URL);
 export function startMode(mode: Mode) {
   current?.stop();
   clearStreamState();
-  setState({ mode, junctions: {}, roadUsers: {} });
+  setState({ mode, junctions: {} });
+  clearRoadUsers();
   try {
     localStorage.setItem(MODE_KEY, mode);
   } catch {
@@ -336,4 +347,5 @@ export const controls: Controls = {
   reset: () => current?.reset(),
   pushGps: (g) => current?.pushGps(g),
   setTimeScale: (x) => current?.setTimeScale(x),
+  setCrowd: (n) => current?.setCrowd(n),
 };

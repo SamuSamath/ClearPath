@@ -33,6 +33,14 @@ export function headingDot(origin: LatLng, headingDeg: number, target: LatLng): 
   return e * Math.sin(h) + n * Math.cos(h);
 }
 
+/** Point `m` metres from `p` along compass bearing `deg`. */
+export function offsetPoint(p: LatLng, deg: number, m: number): LatLng {
+  const h = toRad(deg);
+  const dn = m * Math.cos(h);
+  const de = m * Math.sin(h);
+  return [p[0] + toDeg(dn / R), p[1] + toDeg(de / (R * Math.cos(toRad(p[0]))))];
+}
+
 export class Polyline {
   readonly pts: LatLng[];
   readonly cum: number[];
@@ -79,7 +87,16 @@ export class Polyline {
 
   /** Distance along the line of the closest projection of p. */
   project(p: LatLng): number {
+    return this.locate(p).s;
+  }
+
+  /**
+   * Closest projection of p: along-line distance `s` and signed `offset` in metres
+   * (positive = left of the direction of travel, negative = right).
+   */
+  locate(p: LatLng): { s: number; offset: number } {
     let best = 0;
+    let bestOff = 0;
     let bestD = Infinity;
     for (let i = 1; i < this.pts.length; i++) {
       const a = this.pts[i - 1];
@@ -94,9 +111,11 @@ export class Polyline {
       if (d < bestD) {
         bestD = d;
         best = this.cum[i - 1] + (this.cum[i] - this.cum[i - 1]) * t;
+        const cross = bx * py - by * px; // z of (b x p): > 0 when p is left of a->b
+        bestOff = Math.sign(cross) * Math.sqrt(d);
       }
     }
-    return best;
+    return { s: best, offset: bestOff };
   }
 }
 
