@@ -1,23 +1,16 @@
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Ambulance, LayoutDashboard, MessagesSquare, ShieldAlert, Smartphone } from 'lucide-react';
 import { Header } from '../components/Header';
 import { Footer } from '../components/Footer';
 import { Notice } from '../components/Notice';
 import { StreamInspector } from '../components/StreamInspector';
+import { ROLE_LINKS } from '../components/NavMenu';
 import { cx } from '../lib/ui';
 
-export const ROLE_LINKS = [
-  { to: '/', label: 'Control Tower', icon: LayoutDashboard },
-  { to: '/ambulance', label: 'Ambulance Operator', icon: Ambulance },
-  { to: '/police', label: 'Traffic Police', icon: ShieldAlert },
-  { to: '/road-users', label: 'Road Users', icon: Smartphone },
-  { to: '/alerts', label: 'Junction Alerts & Messages', icon: MessagesSquare },
-] as const;
 
 export function RoleNav() {
   return (
-    <nav className="fixed inset-x-0 top-16 z-[990] flex h-11 items-center gap-1 overflow-x-auto border-b border-slate-800 bg-slate-950/95 px-3 backdrop-blur">
+    <nav className="fixed inset-x-0 top-16 z-[990] hidden h-11 items-center gap-1 overflow-x-auto border-b border-slate-800 bg-slate-950/95 px-3 backdrop-blur md:flex">
       {ROLE_LINKS.map(({ to, label, icon: Icon }) => (
         <NavLink
           key={to}
@@ -45,7 +38,7 @@ export function RoleShell({ children, fill }: { children: ReactNode; fill?: bool
       <Header />
       <RoleNav />
       <Notice />
-      <main className={cx('mt-[108px] flex-1 p-3', fill && 'lg:min-h-0')}>{children}</main>
+      <main className={cx('mt-16 flex-1 p-3 md:mt-[108px]', fill && 'lg:min-h-0')}>{children}</main>
       <Footer />
       <StreamInspector />
     </div>

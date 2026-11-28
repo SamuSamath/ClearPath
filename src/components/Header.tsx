@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router-dom';
 import { Activity, Ambulance, Gauge, ScanSearch, TrafficCone, Users, Volume2, VolumeX, Wifi, FlaskConical } from 'lucide-react';
 import { activeUserAlerts, junctionsPreAlerted, setState, userCounts, useStore } from '../state/store';
 import { liveAvailable, startMode } from '../engine/transport';
@@ -5,6 +6,7 @@ import { JUNCTIONS } from '../data/corridorData';
 import { speechSupported, stopSpeech, unlockSpeech } from '../lib/speech';
 import { cx } from '../lib/ui';
 import { WS_URL } from '../config/env';
+import { NavMenu } from './NavMenu';
 
 function Kpi({ icon, label, value, accent }: { icon: React.ReactNode; label: string; value: string; accent?: string }) {
   return (
@@ -19,6 +21,7 @@ function Kpi({ icon, label, value, accent }: { icon: React.ReactNode; label: str
 }
 
 export function Header() {
+  const { pathname } = useLocation();
   const mode = useStore((s) => s.mode);
   const conn = useStore((s) => s.conn);
   const t = useStore((s) => s.telemetry);
@@ -42,6 +45,8 @@ export function Header() {
 
   return (
     <header className="fixed inset-x-0 top-0 z-[1000] flex h-16 items-center gap-3 border-b border-slate-800 bg-slate-950/95 px-3 backdrop-blur lg:px-4">
+      {/* On the main page there is no page nav bar, so the menu shows at every width there. */}
+      <NavMenu always={pathname === '/'} />
       <div className="flex shrink-0 items-center gap-2">
         <div className="relative grid h-9 w-9 place-items-center rounded-lg bg-red-500/15 ring-1 ring-red-500/40">
           <Activity className="h-5 w-5 text-red-400" />

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Activity } from 'lucide-react';
 import { useStore } from '../state/store';
 import { cx } from '../lib/ui';
+import { NavMenu } from '../components/NavMenu';
 
 export function MobileShell({ title, children }: { title: string; children: ReactNode }) {
   const mode = useStore((s) => s.mode);
@@ -17,6 +18,7 @@ export function MobileShell({ title, children }: { title: string; children: Reac
               <div className="text-[10px] uppercase tracking-wider text-slate-500">{title}</div>
             </div>
           </div>
+          <div className="flex items-center gap-2">
           <span
             className={cx(
               'rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider ring-1',
@@ -25,6 +27,8 @@ export function MobileShell({ title, children }: { title: string; children: Reac
           >
             {mode === 'LIVE' ? (conn === 'OPEN' ? 'Live' : 'Connecting') : 'Sandbox'}
           </span>
+          <NavMenu always />
+          </div>
         </div>
         {children}
         <p className="mt-8 text-center text-[10px] text-slate-600">
