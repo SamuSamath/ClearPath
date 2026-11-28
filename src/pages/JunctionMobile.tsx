@@ -1,10 +1,11 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowUp, CheckCircle2, ShieldAlert, Volume2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ShieldAlert, Volume2 } from 'lucide-react';
 import { JUNCTION_BY_ID } from '../data/corridorData';
 import { useJunctionLive } from '../components/PoliceConsole';
+import { JunctionMap } from '../components/JunctionMap';
 import { controls } from '../engine/transport';
 import { fmtMeters } from '../lib/geo';
-import { SEV_COLOR, SEV_LABEL, armArrow, cx } from '../lib/ui';
+import { SEV_COLOR, SEV_LABEL, cx } from '../lib/ui';
 import { speak } from '../lib/speech';
 import { MobileShell } from './MobileShell';
 
@@ -24,7 +25,6 @@ export function JunctionMobile() {
 
 function JunctionView({ id, amb }: { id: string; amb: string }) {
   const L = useJunctionLive(id);
-  const arrow = armArrow(L.arm);
   const color = L.live && L.alert ? SEV_COLOR[L.alert.severity] : L.passed ? SEV_COLOR.CLEARED : '#94A3B8';
   const cleared = L.status === 'LANE_CLEARED';
 
@@ -42,22 +42,8 @@ function JunctionView({ id, amb }: { id: string; amb: string }) {
         </div>
       </div>
 
-      <div className="mt-4 grid place-items-center rounded-2xl border border-slate-800 bg-slate-900 py-6">
-        <div className="relative grid h-40 w-40 place-items-center rounded-full border-2 border-slate-700">
-          {['N', 'E', 'S', 'W'].map((d, i) => (
-            <span
-              key={d}
-              className="absolute text-[11px] font-bold text-slate-500"
-              style={{ transform: `rotate(${i * 90}deg) translateY(-68px) rotate(${-i * 90}deg)` }}
-            >
-              {d}
-            </span>
-          ))}
-          <ArrowUp className="h-20 w-20 transition-transform" style={{ color, transform: `rotate(${arrow.deg}deg)` }} />
-        </div>
-        <div className="mt-3 font-mono text-sm font-semibold text-slate-200">
-          {arrow.from} → {arrow.to}
-        </div>
+      <div className="mt-4">
+        <JunctionMap junctionId={id} />
       </div>
 
       <div className="mt-4 rounded-2xl border p-5 text-center" style={{ borderColor: `${color}80`, background: `${color}14` }}>

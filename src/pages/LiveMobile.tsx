@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Volume2 } from 'lucide-react';
-import { CorridorMap } from '../components/CorridorMap';
+import { ExpandableMap } from '../components/ExpandableMap';
 import { LiveBanner } from '../components/RoadUserSimulator';
 import { ROUTE, SEGMENT_BY_ID, SEGMENT_START } from '../data/corridorData';
 import { CLEARED_HOLD_MS, setState, useStore, type AppState, type StoredAlert } from '../state/store';
@@ -65,9 +65,7 @@ function LiveView({ segmentId, amb, user }: { segmentId: string; amb: string; us
 
   return (
     <MobileShell title={`Live road view • ${segmentId}`}>
-      <div className="h-64 overflow-hidden rounded-2xl">
-        <CorridorMap focus={focus} compact className="rounded-2xl" />
-      </div>
+      <ExpandableMap focus={focus} />
 
       <div className="mt-4">
         <LiveBanner alert={alert} now={now} big />
