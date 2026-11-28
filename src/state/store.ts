@@ -15,6 +15,7 @@ import { useSyncExternalStore } from 'react';
 import type {
   AmbulanceTelemetry,
   DeliveryChannel,
+  InitialSnapshot,
   JunctionState,
   PipelineStats,
   RoadUserState,
@@ -297,6 +298,28 @@ function logAlert(a: RoutedAlert, at: number) {
   });
 }
 
+/** Replace the stream state with a gateway snapshot (sent once on connect). Alerts keep only the latest per recipient. */
+function hydrateSnapshot(snap: InitialSnapshot) {
+  const roadUsers: Record<string, RoadUserState> = {};
+  for (const u of snap.roadUsers ?? []) roadUsers[u.user_id] = u;
+  const junctions: Record<string, JunctionState> = {};
+  for (const j of snap.junctions ?? []) junctions[j.junction_id] = j;
+  const alerts: AppState['alerts'] = {};
+  const now = Date.now();
+  for (const a of snap.alerts ?? []) alerts[a.recipient_id] = { ...a, received_at: now };
+  const sms = snap.smsAlerts && Object.fromEntries(Object.entries(snap.smsAlerts).map(([id, a]) => [id, { ...a, received_at: now }]));
+  setState({
+    telemetry: snap.ambulance ?? state.telemetry,
+    lastInputTelemetry: snap.ambulance ?? state.lastInputTelemetry,
+    roadUsers,
+    userIds: sortIds(Object.keys(roadUsers)),
+    junctions,
+    alerts,
+    ...(sms && { sms }),
+    stats: snap.stats ?? state.stats,
+  });
+}
+
 export function ingest(env: WsEnvelope) {
   const items = Array.isArray(env.data) ? env.data : [env.data];
   if (!items.length) return;
@@ -372,6 +395,10 @@ export function ingest(env: WsEnvelope) {
     case 'PIPELINE_STATS': {
       const st = items[items.length - 1];
       if (isObj(st)) state = { ...state, stats: st as unknown as PipelineStats };
+      break;
+    }
+    case 'INITIAL_SNAPSHOT': {
+      if (isObj(env.data)) hydrateSnapshot(env.data as unknown as InitialSnapshot);
       break;
     }
   }

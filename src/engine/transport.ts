@@ -176,7 +176,7 @@ class SandboxSource implements Source {
 
 // ---------------- Live (Condense gateway) ----------------
 
-const VALID_TYPES = new Set(['TELEMETRY_TICK', 'ROAD_USERS_TICK', 'JUNCTION_UPDATE', 'ROUTED_ALERT', 'PIPELINE_STATS']);
+const VALID_TYPES = new Set(['INITIAL_SNAPSHOT', 'TELEMETRY_TICK', 'ROAD_USERS_TICK', 'JUNCTION_UPDATE', 'ROUTED_ALERT', 'PIPELINE_STATS']);
 
 class LiveSource implements Source {
   private ws: WebSocket | null = null;

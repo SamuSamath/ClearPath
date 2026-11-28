@@ -22,7 +22,7 @@ function deriveApiBase(ws: string): string {
   }
 }
 
-export const API_BASE_URL: string = ((import.meta.env.VITE_API_BASE_URL || '').trim() || deriveApiBase(WS_URL)).replace(/\/$/, '');
+export const API_BASE_URL: string = ((import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '').trim() || deriveApiBase(WS_URL)).replace(/\/$/, '');
 
 export const AMBULANCE_ID = 'AMB-101';
 export const ROUTE_ID = 'BLR-CORRIDOR-01';

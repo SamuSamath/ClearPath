@@ -62,8 +62,19 @@ export interface RoutedAlert {
 }
 
 export interface WsEnvelope {
-  type: 'TELEMETRY_TICK' | 'ROAD_USERS_TICK' | 'JUNCTION_UPDATE' | 'ROUTED_ALERT' | 'PIPELINE_STATS';
+  type: 'INITIAL_SNAPSHOT' | 'TELEMETRY_TICK' | 'ROAD_USERS_TICK' | 'JUNCTION_UPDATE' | 'ROUTED_ALERT' | 'PIPELINE_STATS';
   data: unknown;
+}
+
+/** Sent once by the gateway on connect so a freshly opened tab renders without waiting for the next tick. */
+export interface InitialSnapshot {
+  ambulance: AmbulanceTelemetry | null;
+  roadUsers: RoadUserState[];
+  junctions: JunctionState[];
+  alerts: RoutedAlert[];
+  /** First SMS-bearing alert per recipient, keyed by recipient_id. Optional: older gateways omit it. */
+  smsAlerts?: Record<string, RoutedAlert>;
+  stats: PipelineStats | null;
 }
 
 // ---- Frontend-side additions (not part of the shared contract) ----
