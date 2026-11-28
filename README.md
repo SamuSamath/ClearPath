@@ -3,6 +3,15 @@
 Frontend for **ClearPath: Real-Time Emergency Vehicle Priority & Traffic Clearance** (Configure 2026 Mobility Hackathon, Condense backbone).
 React 18 + Vite + TypeScript + Tailwind, Leaflet (OpenStreetMap tiles darkened in CSS, no API key).
 
+Architecture: see [ARCHITECTURE.md](./ARCHITECTURE.md) for the dual-plane design, the Condense deployment matrix and the alert algorithms. Backend services: [simulator](https://github.com/SamuSamath/clearpath-corridor-simulator), [router](https://github.com/SamuSamath/clearpath-corridor-router), [gateway](https://github.com/SamuSamath/clearpath-ws-gateway).
+
+```mermaid
+flowchart LR
+  SIM[Simulator - Input Connector] --> K[(Kafka topics)] --> RT[Router - Transform] --> K
+  K --> GW[Gateway - Output Connector] --> UI[ClearPath UI on Vercel]
+  UI -->|REST control| GW --> SIM
+```
+
 ## Run
 
 ```bash
@@ -25,8 +34,12 @@ With no `VITE_WS_URL` the app runs the in-browser **Sandbox** engine. Copy `.env
 ## Routes
 
 - `/` Unified Control Tower: ambulance console + junction timeline, live map, police console, road-user dual-channel phone, stream inspector drawer.
-- `/junction/:junctionId?amb=AMB-101` Traffic police mobile screen.
-- `/live/:segmentId?amb=AMB-101` Road user mobile screen (optional `&u=USR-204` to pin a user).
+- `/ambulance` Ambulance operator page.
+- `/police` Traffic police page.
+- `/road-users` Road users table and per-user simulator.
+- `/alerts` Alerts and messages dashboard.
+- `/junction/:junctionId?amb=AMB-101` Traffic police mobile screen (map and lane-cleared control).
+- `/live/:segmentId?amb=AMB-101` Road user mobile screen (map with fullscreen enlarge; optional `&u=USR-204` to pin a user).
 
 ## How the modes work
 
@@ -56,3 +69,10 @@ These are marked `GUESS` in the code:
 11. `/live/:segmentId` has no user in the link, so it shows the most urgent alert on that segment.
 12. Sandbox latency is simulated (processing time + ~11–24 ms). Live latency is browser receipt minus telemetry timestamp, so it needs synced clocks.
 13. Added a sandbox-only ×1/×2/×4 sim speed: the corridor as given is ~5.6 km (not 4.2 km), about 8 minutes at 42 km/h.
+
+## Scope, licence and AI disclosure
+
+- **Synthetic sandbox only.** All vehicles, road users and signals are simulated. ClearPath never controls real vehicles or touches live traffic infrastructure. This follows the Configure 2026 rule "Stay in a Sandbox".
+- **AI-assisted development.** The code was drafted with AI assistance (Devin) and reviewed by the team.
+- **Licence:** MIT. See `LICENSE`.
+
