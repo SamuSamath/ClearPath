@@ -7,9 +7,30 @@ Architecture: see [ARCHITECTURE.md](./ARCHITECTURE.md) for the dual-plane design
 
 ```mermaid
 flowchart LR
-  SIM[Simulator - Input Connector] --> K[(Kafka topics)] --> RT[Router - Transform] --> K
-  K --> GW[Gateway - Output Connector] --> UI[ClearPath UI on Vercel]
-  UI -->|REST control| GW --> SIM
+  UI[Vercel React UI - clearpath]
+  GW[Condense Output Connector - ws-gateway - Expose HTTP ON]
+  RT[Condense Custom Transform - corridor-router - Expose HTTP OFF]
+  SIM[Condense Input Connector - corridor-simulator - Expose HTTP ON]
+  subgraph KAFKA[Condense Kafka - team prefix topics]
+    T1[ambulance-telemetry]
+    T2[road-users-state]
+    T3[junction-state]
+    T4[routed-alerts]
+  end
+  SIM -->|1s| T1
+  SIM -->|2s batch of 220| T2
+  SIM -->|5s and on clear| T3
+  T1 --> RT
+  T2 --> RT
+  T3 --> RT
+  RT -->|event driven| T4
+  T1 --> GW
+  T2 --> GW
+  T3 --> GW
+  T4 --> GW
+  UI <-->|WSS: INITIAL_SNAPSHOT then live frames| GW
+  UI -->|HTTPS: control REST| GW
+  GW -->|HTTP proxy via SIMULATOR_URL| SIM
 ```
 
 ## Run
