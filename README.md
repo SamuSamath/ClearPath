@@ -1,9 +1,30 @@
 # ClearPath Control Tower
 
-Frontend for **ClearPath: Real-Time Emergency Vehicle Priority & Traffic Clearance** (Configure 2026 Mobility Hackathon, Condense backbone).
-React 18 + Vite + TypeScript + Tailwind, Leaflet (OpenStreetMap tiles darkened in CSS, no API key).
+ClearPath is a real-time emergency-vehicle priority system. It tracks an ambulance along corridor `BLR-CORRIDOR-01` (Koramangala to Indiranagar, four signalised junctions), warns road users and traffic police ahead of it, and lets officers confirm when a lane is clear. It was built for the Configure 2026 Mobility Hackathon on the Condense streaming platform.
 
-Architecture: see [ARCHITECTURE.md](./ARCHITECTURE.md) for the dual-plane design, the Condense deployment matrix and the alert algorithms. Backend services: [simulator](https://github.com/SamuSamath/clearpath-corridor-simulator), [router](https://github.com/SamuSamath/clearpath-corridor-router), [gateway](https://github.com/SamuSamath/clearpath-ws-gateway).
+This repository is the frontend: a React control room for operators, plus mobile screens for traffic police and road users, reached by SMS deep links.
+
+## What you see
+
+- **Control room (`/`):** the ambulance console and junction timeline, a live map of the corridor with 220 vehicles, the police console, and the road-user phone view.
+- **Operator pages:** `/ambulance`, `/police`, `/road-users`, `/alerts`.
+- **Traffic police on a phone (`/junction/:id`):** the signal's map, the ETA and distance to the ambulance, and a button to confirm the lane is clear.
+- **Road user on a phone (`/live/:segmentId`):** a map of the road, the alert banner, and voice playback. The map opens full-screen with **Enlarge**.
+
+The frontend runs in one of two modes:
+
+- **Live:** connected to the Condense backend through `clearpath-ws-gateway`.
+- **Sandbox:** a simulation running in the browser. It needs no backend and is used when no gateway is configured, or when the live connection fails.
+
+## Architecture
+
+The full design is in [ARCHITECTURE.md](./ARCHITECTURE.md): the dual-plane design, the Condense deployment matrix, the Kafka topic contract and the alert algorithms.
+
+The backend is three services, each a separate repository:
+
+- [clearpath-corridor-simulator](https://github.com/SamuSamath/clearpath-corridor-simulator): the Condense input connector that produces the corridor's telemetry.
+- [clearpath-corridor-router](https://github.com/SamuSamath/clearpath-corridor-router): the Condense transform that decides which road users and junctions get alerts.
+- [clearpath-ws-gateway](https://github.com/SamuSamath/clearpath-ws-gateway): the Condense output connector that serves the browser over WebSocket and proxies controls to the simulator.
 
 ```mermaid
 flowchart TB
@@ -34,7 +55,7 @@ flowchart TB
   class KAFKA kafka
 ```
 
-Condense internal pipeline and topic topology: see [ARCHITECTURE.md](./ARCHITECTURE.md) (section 2.2 and the full schemas, matrix and algorithms).
+Condense internal pipeline and topic topology (stages, exposure settings, consumer groups):
 
 ```mermaid
 flowchart LR
@@ -66,28 +87,59 @@ flowchart LR
   class T1,T2,T3,T4 kafka
 ```
 
+## Prerequisites
+
+- Node.js 20 or later, with npm.
+- For Live mode: the three backend services running (or deployed on Condense), and their Kafka credentials. Without them the app runs in Sandbox mode.
+
 ## Run
 
 ```bash
 npm install
 npm run dev        # http://localhost:5173
 npm run build      # type-check + production build to dist/
+npm test           # unit tests (vitest)
 ```
 
-With no `VITE_WS_URL` the app runs the in-browser **Sandbox** engine. Copy `.env.example` to `.env` to point at the gateway.
+With no `VITE_WS_URL` the app runs the in-browser **Sandbox** engine. To use Live mode, copy `.env.example` to `.env` and set the variables below. For local development with the backend, the gateway runs on port 8082:
+
+```
+VITE_WS_URL=ws://localhost:8082
+VITE_API_URL=http://localhost:8082
+```
 
 | Variable | Purpose |
 |---|---|
-| `VITE_WS_URL` | `wss://…` of `clearpath-ws-gateway`. Enables **Live WS** mode. |
+| `VITE_WS_URL` | `ws://` or `wss://` address of `clearpath-ws-gateway`. Enables **Live WS** mode. |
 | `VITE_API_URL` | Base for REST actions. Defaults to the WS URL's origin over https. (`VITE_API_BASE_URL` is still read as a fallback.) |
-| `VITE_TOPIC_PREFIX` | Team ACL prefix. All topic names come from `src/config/env.ts`. |
+| `VITE_TOPIC_PREFIX` | Team ACL prefix, shown in the stream inspector. |
 | `VITE_CARTO_API_KEY` | Optional. Uses CARTO Dark Matter tiles with this key; falls back to OSM if they fail. |
 | `VITE_MAP_TILE_URL` | Optional tile URL template (overrides the CARTO key). Empty = free OSM tiles with a dark CSS filter. |
 | `VITE_MAP_TILE_ATTRIBUTION` | Attribution for a custom tile URL. |
 
+Vite reads `.env` only when the dev server starts. After you change it, restart `npm run dev` and reload the browser tab.
+
+## How to verify it works
+
+1. **Sandbox first.** Run `npm run dev` with no `VITE_WS_URL`. Open `http://localhost:5173`. The map shows the corridor and the ambulance waiting. Press the emergency control and the ambulance starts moving. Open `/live/SEG-02` and `/junction/JNC-02` in a new tab: both show the same simulation.
+2. **Live mode.** Start the simulator (port 8080), router (8081) and gateway (8082). Check `curl http://localhost:8082/health` shows `connectedClients` and `simulatorUrl: "http://localhost:8080"`. Set `VITE_WS_URL` and `VITE_API_URL` as above, restart the dev server and reload. The header should show Live, not Sandbox.
+3. **Controls.** In Live mode, press Emergency. The request should return 200 and the ambulance should move on the map. Pause from the speed control; the ambulance should stop.
+4. **Mobile views.** Open `/junction/JNC-02` and `/live/SEG-02` on a phone-sized window. The map is visible on both. Press **Enlarge** on either map; it opens full-screen, and **Close** or Escape returns to the screen.
+5. **Tests.** `npm test` runs the unit tests. `npm run build` runs the type check and the production build.
+
+## Status
+
+| Item | Status |
+|---|---|
+| Typecheck, unit tests (34), production build | passing |
+| Simulator, router and gateway connected to the live Kafka cluster | verified on the developer's machine |
+| Frontend connected to the gateway (Live mode) | verified on the developer's machine |
+| Mobile map enlarge and police map | implemented; not yet checked on a real phone |
+| Docker images | `Dockerfile`s written for the three backend services; not yet built or run |
+
 ## Routes
 
-- `/` Unified Control Tower: ambulance console + junction timeline, live map, police console, road-user dual-channel phone, stream inspector drawer.
+- `/` Unified Control Tower: ambulance console and junction timeline, live map, police console, road-user phone, stream inspector.
 - `/ambulance` Ambulance operator page.
 - `/police` Traffic police page.
 - `/road-users` Road users table and per-user simulator.
@@ -97,36 +149,17 @@ With no `VITE_WS_URL` the app runs the in-browser **Sandbox** engine. Copy `.env
 
 ## How the modes work
 
-Both modes feed the same store with the same `WsEnvelope` frames (`src/state/store.ts`):
+Both modes feed the same store with the same message shapes (`src/state/store.ts`):
 
-- **Live WS** (`src/engine/transport.ts`): WebSocket to the gateway, REST to `/api/emergency`, `/api/junction/:id/clear`, `/api/sim/speed`, `/api/sim/reset`, `/api/gps/live`. If the socket can't open within 5 s, or drops 3 times, the app falls back to Sandbox and says so.
-- **Sandbox** (`src/engine/sandboxEngine.ts`): mirrors the Condense transform: Haversine/along-route distance, ETA, current+next segment filter, cross-street drop, SMS dedup cache, dot-product post-passage `CLEARED`. Tabs share one simulation over `BroadcastChannel`, so a deep link opened from the Control Tower shows the same ambulance, and "Confirm lane cleared" in that tab updates the tower.
+- **Live WS** (`src/engine/transport.ts`): WebSocket to the gateway, and REST calls to `/api/emergency`, `/api/junction/:id/clear`, `/api/sim/speed`, `/api/sim/reset` and `/api/gps/live`. If the socket can't open within 5 s, or drops 3 times, the app falls back to Sandbox and says so.
+- **Sandbox** (`src/engine/sandboxEngine.ts`): runs the same rules in the browser: distance and ETA along the route, the current and next segment filter, cross-street drop, SMS deduplication, and `CLEARED` once the ambulance passes. Tabs share one simulation over `BroadcastChannel`, so a deep link opened from the control room shows the same ambulance, and "lane cleared" in that tab updates the control room.
 
 ## Deploy to Vercel
 
-Framework preset **Vite**, build `npm run build`, output `dist`. `vercel.json` rewrites all routes to `index.html` so deep links work. Set the `VITE_*` env vars in the Vercel project (they are baked in at build time).
-
-## Assumptions to confirm with the team
-
-These are marked `GUESS` in the code:
-
-1. `PIPELINE_STATS` payload shape is not in the contract. Used: `ingested_events_per_sec, corridor_matched, off_route_dropped, sms_deduplicated, latency_ms, timestamp` (`src/types/clearpath.ts`).
-2. Pause/Resume has no endpoint. Live mode sends `POST /api/sim/speed {speed_kmh: 0}` to pause and the slider speed to resume.
-3. `/api/gps/live` body is undefined. Sending `{source_id, latitude, longitude, accuracy_m, heading_deg, speed_kmh, timestamp}`.
-4. Alert eligibility: user on the ambulance's current or next segment, ahead of it (dot product > 0), ETA ≤ 120 s. Once alerted, the countdown continues until passage or deactivation.
-5. ETA uses the set speed, so countdowns freeze (rather than go infinite) while paused.
-6. Follow-up ticks for a road user carry `channels: ["LIVE_AUDIO_AND_BANNER"]` and `sms_text: null`; only the first tick has the SMS.
-7. Approach arms: JNC-01 `SOUTH_WEST_TO_NORTH_EAST`, JNC-02..04 `SOUTH_TO_NORTH`.
-8. Road-user positions/speeds other than the ones the brief fixes (stopped 202/203/204/206, off-route 215–218).
-9. Reset also turns emergency mode off.
-10. Voice speaks on first alert, on each severity change, every 15 s while active, and once on CLEARED (not every second).
-11. `/live/:segmentId` has no user in the link, so it shows the most urgent alert on that segment.
-12. Sandbox latency is simulated (processing time + ~11–24 ms). Live latency is browser receipt minus telemetry timestamp, so it needs synced clocks.
-13. Added a sandbox-only ×1/×2/×4 sim speed: the corridor as given is ~5.6 km (not 4.2 km), about 8 minutes at 42 km/h.
+Framework preset **Vite**, build `npm run build`, output `dist`. `vercel.json` rewrites all routes to `index.html` so deep links work. Set the `VITE_*` env vars in the Vercel project; they are baked in at build time.
 
 ## Scope, licence and AI disclosure
 
 - **Synthetic sandbox only.** All vehicles, road users and signals are simulated. ClearPath never controls real vehicles or touches live traffic infrastructure. This follows the Configure 2026 rule "Stay in a Sandbox".
 - **AI-assisted development.** The code was drafted with AI assistance (Devin) and reviewed by the team.
 - **Licence:** MIT. See `LICENSE`.
-
